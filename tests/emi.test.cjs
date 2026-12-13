@@ -1,0 +1,18 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const html=fs.readFileSync(path.join(__dirname,'../emi-calculator.html'),'utf8');
+const core=html.split('// Core calculation:')[1].split('// UI')[0];
+const context=vm.createContext({});
+vm.runInContext('function calculateLoan'+core.split('function calculateLoan')[1],context);
+const calc=context.calculateLoan;
+const near=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
+test('standard loan',()=>{let r=calc(500000,10,60);near(r.emi,10623.522355634,1e-6);near(r.total,r.emi*60);near(r.interest,r.total-500000);});
+test('zero interest',()=>{let r=calc(120000,0,12);near(r.emi,10000);near(r.interest,0);near(r.total,120000);});
+test('one month',()=>{let r=calc(100000,12,1);near(r.emi,101000);near(r.schedule[0].balance,0);});
+test('schedule reconciles',()=>{let r=calc(500000,10,60);near(r.schedule.reduce((s,x)=>s+x.principal,0),500000);near(r.schedule.reduce((s,x)=>s+x.interest,0),r.interest);assert.equal(r.schedule.length,60);near(r.schedule.at(-1).balance,0);});
+test('high-rate long term stays finite and nonnegative',()=>{let r=calc(100000,100,1200);assert.ok(Number.isFinite(r.emi));assert.ok(r.schedule.every(x=>x.balance>=0&&x.principal>=0));near(r.schedule.at(-1).balance,0);});
+test('near-zero rate',()=>near(calc(120000,1e-10,12).emi,10000,1e-6));
+for(const args of [[0,10,12],[NaN,10,12],[1e13,10,12],[100,-1,12],[100,101,12],[100,10,0],[100,10,1.5],[100,10,1201]])test('invalid '+args.join(','),()=>assert.throws(()=>calc(...args)));
